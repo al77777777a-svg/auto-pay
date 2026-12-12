@@ -1,0 +1,17 @@
+{
+  "name": "vola-store-payment",
+  "version": "2.0.0",
+  "description": "Vola Store || Payment - payment invoice bot for Discord (Ziina). Made by mste.",
+  "private": true,
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "discord.js": "^14.27.0"
+  }
+}

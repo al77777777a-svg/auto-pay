@@ -1,0 +1,18 @@
+{
+  "TOKEN": "PUT_YOUR_BOT_TOKEN_HERE",
+  "CLIENT_ID": "PUT_APPLICATION_ID_HERE",
+  "GUILD_ID": "PUT_YOUR_SERVER_ID_HERE",
+  "REQUIRED_ROLE_ID": "PUT_STAFF_ROLE_ID_HERE",
+  "ZIINA_LINK": "https://pay.ziina.com/YOUR_NAME",
+  "THUMBNAIL_URL": "https://images-ext-1.discordapp.net/external/twLOXckgZYdkewcF4Zf5h_qStfbKZvWYMxhuh6YzzvM/https/pay.ziina.com/images/ziina-banner.jpg?format=webp",
+  "FOOTER_TEXT": "© VOLA PAY",
+  "INVOICE_DESIGN": "banner",
+  "SAR_TO_AED": "1",
+  "MAX_AMOUNT": "100000",
+  "OWNER_ID": "PUT_YOUR_DISCORD_USER_ID_HERE",
+  "ADMIN_CHANNEL_ID": "PUT_ADMINS_ROOM_ID_HERE",
+  "TICKET_PREFIX": "ticket",
+  "PAYMENT_RECEIVER": "THE_NAME_SHOWN_ON_ZIINA_AFTER_PAYING_YOU",
+  "GEMINI_API_KEYS": "key1,key2",
+  "GROQ_API_KEYS": "key1"
+}
