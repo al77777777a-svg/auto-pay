@@ -26,6 +26,7 @@ const {
     TextInputBuilder,
     TextInputStyle,
 } = require('discord.js');
+const { dualTimeLine } = require('./dualTime');
 const price = require('./price');
 const { buildPayUrl } = require('./invoice');
 const { ownerIdsOf, isOwner } = require('./config');
@@ -186,6 +187,7 @@ function buildOrderCardEmbed(order, itemName, config, state = 'pending') {
             `سعر الوحدة : **${formatMoney(unitMinor, order.currency)}**`,
             `الاجمالي : **${formatMoney(order.amountMinor, order.currency)}**`,
             `طريقة الدفع : ${EMOJI.PAY} **Ziina (Auto Pay)**`,
+            `🕒 وقت الطلب : ${dualTimeLine(order.createdAt || Date.now())}`,
             statusLine,
         ].filter(Boolean).join('\n'))
         .setFooter({ text: `${footerLabel} • ${config.FOOTER_TEXT || 'VOLA PAY'}` });
@@ -212,7 +214,12 @@ function buildPaymentMessagePayload(order, config, itemStock = 1, { includeStaff
             'اضغط **Pay Now** وأكمل الدفع، ثم **أرسل صورة الإيصال هنا بنفس الروم**.',
             '',
             `**المبلغ المطلوب : ${formatMoney(order.amountMinor, order.currency)}**`,
-            `⏱️ عندك لين <t:${expSec}:t> (<t:${expSec}:R>) تحول وترسل الإيصال — لو ما وصل بالوقت بيتقفل الطلب تلقائي.`,
+            `⏱️ عندك لين <t:${expSec}:R> تحول وترسل الإيصال — لو ما وصل بالوقت بيتقفل الطلب تلقائي.`,
+            '',
+            `🕒 **الوقت الحالي**`,
+            dualTimeLine(Date.now()),
+            `⏳ **ينتهي الطلب**`,
+            dualTimeLine(expSec * 1000),
         ].join('\n'));
 
     const row = new ActionRowBuilder().addComponents(
@@ -424,7 +431,9 @@ async function handleBuyButton(interaction, ctx) {
     }
 
     const orderNumber = store.nextOrderSeq();
-    const timeoutMs = (config.ORDER_TIMEOUT_MIN || 15) * 60 * 1000;
+    const timeoutMin = Number(config.ORDER_TIMEOUT_MIN);
+    const safeMin = Number.isFinite(timeoutMin) && timeoutMin > 0 && timeoutMin <= 1440 ? timeoutMin : 15;
+    const timeoutMs = safeMin * 60 * 1000;
     const expiresAt = new Date(Date.now() + timeoutMs).toISOString();
     const parentId = config.AUTO_BUY_CATEGORY_ID || interaction.channel?.parentId || null;
 
