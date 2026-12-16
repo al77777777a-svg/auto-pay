@@ -26,12 +26,12 @@ function toDate(input) {
 }
 
 /** one line: "🇦🇪 الإمارات 07:05 PM  |  🇸🇦 السعودية 06:05 PM" */
-function dualTimeLine(input, { withDate = false } = {}) {
+function dualTimeLine(input, { withDate = false, separator = '  |  ' } = {}) {
     const d = toDate(input);
     return ZONES.map((z) => {
         const t = fmtTime(d, z.tz);
         return `${z.flag} ${z.label} **${withDate ? `${fmtDate(d, z.tz)} ` : ''}${t}**`;
-    }).join('  |  ');
+    }).join(separator);
 }
 
 module.exports = { dualTimeLine, fmtTime, fmtDate, ZONES };

@@ -187,7 +187,7 @@ function buildOrderCardEmbed(order, itemName, config, state = 'pending') {
             `سعر الوحدة : **${formatMoney(unitMinor, order.currency)}**`,
             `الاجمالي : **${formatMoney(order.amountMinor, order.currency)}**`,
             `طريقة الدفع : ${EMOJI.PAY} **Ziina (Auto Pay)**`,
-            `🕒 وقت الطلب : ${dualTimeLine(order.createdAt || Date.now())}`,
+            `🕒 وقت الطلب :\n${dualTimeLine(order.createdAt || Date.now(), { separator: '\n' })}`,
             statusLine,
         ].filter(Boolean).join('\n'))
         .setFooter({ text: `${footerLabel} • ${config.FOOTER_TEXT || 'VOLA PAY'}` });
@@ -215,11 +215,6 @@ function buildPaymentMessagePayload(order, config, itemStock = 1, { includeStaff
             '',
             `**المبلغ المطلوب : ${formatMoney(order.amountMinor, order.currency)}**`,
             `⏱️ عندك لين <t:${expSec}:R> تحول وترسل الإيصال — لو ما وصل بالوقت بيتقفل الطلب تلقائي.`,
-            '',
-            `🕒 **الوقت الحالي**`,
-            dualTimeLine(Date.now()),
-            `⏳ **ينتهي الطلب**`,
-            dualTimeLine(expSec * 1000),
         ].join('\n'));
 
     const row = new ActionRowBuilder().addComponents(
@@ -392,7 +387,8 @@ function scheduleOrderExpiry(order, ctx) {
     const timer = setTimeout(() => {
         timers.delete(order.id);
         const latest = ctx.store.getOrder(order.id);
-        if (latest && latest.status === 'pending') {
+        // a payment picture was already sent (even an unclear one) -> only staff may close this ticket
+        if (latest && latest.status === 'pending' && !(latest.attempts > 0)) {
             closeAutoOrderRoom(latest, ctx, { reason: 'timeout' }).catch(() => {});
         }
     }, ms);
@@ -515,6 +511,12 @@ async function handleCancelButton(interaction, ctx) {
     const allowed = interaction.user.id === order.buyerId || hasStaffAccess(interaction.member, interaction.user?.id, ctx.config);
     if (!allowed) {
         return interaction.reply({ content: '❌ ما تقدر تلغي طلب غيرك.', flags: EPHEMERAL });
+    }
+    if (order.attempts > 0 && !hasStaffAccess(interaction.member, interaction.user?.id, ctx.config)) {
+        return interaction.reply({
+            content: '⚠️ أرسلت صورة الدفع، الإدارة بتراجعها — ما يقدر أحد يقفل التكت غير الإدارة.',
+            flags: EPHEMERAL,
+        });
     }
     await interaction.reply({ content: '🔒 جاري إغلاق التكت وحفظه للإدارة...', flags: EPHEMERAL });
     await closeAutoOrderRoom(order, ctx, { reason: 'user', byUserId: interaction.user.id, hideDelayMs: 0 });
