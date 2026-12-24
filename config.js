@@ -31,6 +31,8 @@
  *   PROOF_PROVIDERS    order to try, default gemini,groq
  *   PAYMENT_TZ_OFFSET  hours the clock on the Ziina page is ahead of UTC (default 4 = UAE)
  *   PROOF_MAX_AGE_MIN  how old (minutes) a payment screenshot may be (default 30)
+ *   PAYMENT_EXTRA_TZ_OFFSETS  other clocks customers may have (default 3 = Saudi)
+ *   ORDER_START_NUMBER ticket numbers never go below this (default 100)
  *   AUTO_MAX_AMOUNT    biggest amount delivered automatically; above it staff must confirm (default 0 = no limit)
  */
 const fs = require('fs');
@@ -46,13 +48,14 @@ const KEYS = [
     'AUTO_BUY_CHANNEL_ID', 'AUTO_BUY_CATEGORY_ID', 'ORDER_TIMEOUT_MIN', 'AUTO_CONFIRM', 'DEFAULT_CURRENCY',
     'AUTO_BUY_MENTION_USERS', 'AUTO_BUY_MENTION_ROLE_ID',
     'PAYMENT_RECEIVER', 'GEMINI_API_KEYS', 'GROQ_API_KEYS', 'GEMINI_MODELS', 'GROQ_MODELS', 'PROOF_PROVIDERS',
-    'PAYMENT_TZ_OFFSET', 'PROOF_MAX_AGE_MIN', 'AUTO_MAX_AMOUNT',
+    'PAYMENT_TZ_OFFSET', 'PAYMENT_EXTRA_TZ_OFFSETS', 'PROOF_MAX_AGE_MIN', 'AUTO_MAX_AMOUNT', 'ORDER_START_NUMBER', 'APP_AUTO_CONFIRM', 'DUPLICATE_CHECK',
 ];
 const DEFAULTS = {
     FOOTER_TEXT: '© VOLA PAY', INVOICE_DESIGN: DEFAULT_DESIGN, SAR_TO_AED: '1', MAX_AMOUNT: '100000',
     TICKET_PREFIX: 'ticket', DATA_DIR: path.join(ROOT, 'data'),
     ORDER_TIMEOUT_MIN: '15', AUTO_CONFIRM: 'true', DEFAULT_CURRENCY: 'AED',
     PROOF_PROVIDERS: 'gemini,groq', PAYMENT_TZ_OFFSET: '4', PROOF_MAX_AGE_MIN: '30', AUTO_MAX_AMOUNT: '0',
+    PAYMENT_EXTRA_TZ_OFFSETS: '3', ORDER_START_NUMBER: '100', APP_AUTO_CONFIRM: 'true', DUPLICATE_CHECK: 'false',
 };
 
 /** trim, and drop quotes that were pasted by mistake: "abc" -> abc */
@@ -89,10 +92,15 @@ function loadConfig({ env = process.env, root = ROOT } = {}) {
     cfg.GEMINI_API_KEYS = [cfg.GEMINI_API_KEYS, clean(env.GEMINI_API_KEY)].filter(Boolean).join(',') || undefined;
     cfg.GROQ_API_KEYS = [cfg.GROQ_API_KEYS, clean(env.GROQ_API_KEY)].filter(Boolean).join(',') || undefined;
     cfg.PAYMENT_TZ_OFFSET = Number(cfg.PAYMENT_TZ_OFFSET);
+    cfg.PAYMENT_EXTRA_TZ_OFFSETS = String(cfg.PAYMENT_EXTRA_TZ_OFFSETS).split(/[\s,;]+/).filter(Boolean)
+        .map(Number).filter((n) => Number.isFinite(n) && Math.abs(n) <= 14);
+    cfg.ORDER_START_NUMBER = Math.max(1, Math.floor(Number(cfg.ORDER_START_NUMBER)) || 1);
     cfg.PROOF_MAX_AGE_MIN = Number(cfg.PROOF_MAX_AGE_MIN);
     cfg.AUTO_MAX_AMOUNT = Number(cfg.AUTO_MAX_AMOUNT);
     cfg.ORDER_TIMEOUT_MIN = Number(cfg.ORDER_TIMEOUT_MIN);
     cfg.AUTO_CONFIRM = String(cfg.AUTO_CONFIRM).trim().toLowerCase() !== 'false';
+    cfg.APP_AUTO_CONFIRM = String(cfg.APP_AUTO_CONFIRM).trim().toLowerCase() !== 'false';
+    cfg.DUPLICATE_CHECK = String(cfg.DUPLICATE_CHECK).trim().toLowerCase() === 'true';
     cfg.DEFAULT_CURRENCY = String(cfg.DEFAULT_CURRENCY || 'AED').trim().toUpperCase() === 'SAR' ? 'SAR' : 'AED';
     cfg.INVOICE_DESIGN = String(cfg.INVOICE_DESIGN).trim().toLowerCase();
     cfg.SAR_TO_AED = Number(cfg.SAR_TO_AED);

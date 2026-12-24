@@ -22,8 +22,9 @@ function splitCodes(text) {
 }
 
 class Store {
-    constructor(file) {
+    constructor(file, { startNumber = 1 } = {}) {
         this.file = file;
+        this.startNumber = startNumber;
         this.data = {
             items: {}, orders: {}, tickets: {},
             proofs: { fingerprints: [], hashes: [] },
@@ -161,8 +162,15 @@ class Store {
         return id;
     }
 
+    /** continue after a number that already exists (e.g. a ticket channel on the server) */
+    continueAfter(number) {
+        if (!Number.isInteger(number) || number < (this.data.nextOrderNumber || 1)) return;
+        this.data.nextOrderNumber = number + 1;
+        this.save();
+    }
+
     nextOrderSeq() {
-        const seq = this.data.nextOrderNumber || 1;
+        const seq = Math.max(this.data.nextOrderNumber || 1, this.startNumber);
         this.data.nextOrderNumber = seq + 1;
         this.save();
         return seq;
@@ -277,6 +285,14 @@ class Store {
     }
 
     // ================= [ Used payment proofs ] =================
+    /** remembers the pictures sent for an invoice, so a staff confirmation can mark them as used */
+    addOrderProof(id, proof) {
+        const order = this.getOrder(id);
+        if (!order) return;
+        order.proofs = [...(order.proofs || []), proof].slice(-5);
+        this.save();
+    }
+
     isProofUsed({ fingerprint, hash }) {
         const p = this.data.proofs;
         return Boolean((fingerprint && p.fingerprints.includes(fingerprint)) || (hash && p.hashes.includes(hash)));

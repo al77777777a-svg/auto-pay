@@ -32,6 +32,7 @@ const receipt = (over = {}) => ({
     reference: null, confidence: 'high', tamper_signs: [], ...over,
 });
 
+let currentCtx;
 function world({ dmFails = [], config = {}, ai = receipt() } = {}) {
     const sent = [];
     const client = {
@@ -51,19 +52,25 @@ function world({ dmFails = [], config = {}, ai = receipt() } = {}) {
         readProof: async () => { if (state.ai instanceof Error) throw state.ai; return { data: state.ai, provider: 'gemini', model: 'm' }; },
         buildInvoice: () => ({ embeds: [new EmbedBuilder().setTitle('inv').setDescription('x')], components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setLabel('Pay Now'))], summary: { finalMinor: 1899 } }),
     };
+    currentCtx = ctx;
     return { ctx, store, sent, state };
 }
 
 const staffMember = (roles = [ROLE]) => ({ roles: { cache: new Set(roles) } });
-function buttonInteraction(customId, { userId = BUYER, member = staffMember([]), channelId = TICKET, message } = {}) {
+function buttonInteraction(customId, { userId = BUYER, member = staffMember([]), channelId = TICKET, message, qty = '1' } = {}) {
     const calls = [];
-    return {
+    const self = {
         calls, customId, channelId, user: { id: userId }, member,
         message: message || { embeds: [new EmbedBuilder().setTitle('inv').setDescription('x')] },
         isButton: () => true, isAutocomplete: () => false, isChatInputCommand: () => false,
         reply: async (p) => { calls.push(['reply', p]); }, update: async (p) => { calls.push(['update', p]); },
         followUp: async (p) => { calls.push(['followUp', p]); }, fetchReply: async () => ({ id: 'msg1' }),
+        // the "how many?" window: answered at once
+        showModal: async (modal) => {
+            await storeBot.handleBuyModal({ ...self, customId: modal.toJSON().custom_id, fields: { getTextInputValue: () => qty } }, currentCtx);
+        },
     };
+    return self;
 }
 
 let imageCounter = 0;
@@ -210,10 +217,11 @@ test('wrong receiver / old screenshot are explained to the customer', async () =
     await buy(w);
     assert.match((await sendProof(w)).replies[0], /المستلم/);
     assert.ok(w.sent.some((s) => s.to === `dm:${OWNER}` && s.p.files?.length === 1));
-    // a payment made an hour ago, before this invoice existed: looks like a re-used screenshot -> staff are told
-    w.state.ai = receipt({ datetime: screenTime(3600) });
-    assert.match((await sendProof(w)).replies[0], /قديم/);
-    assert.ok(w.sent.some((s) => s.to === `ch:${ADMIN}` && /مشبوهة/.test(s.p.content)));
+    // a time that fits neither the UAE nor the Saudi clock: not rejected, staff confirm it
+    w.state.ai = receipt({ datetime: screenTime(3 * 3600) });
+    assert.match((await sendProof(w)).replies[0], /تأكيد بسيط من الإدارة/);
+    assert.ok(w.sent.some((s) => s.to === `ch:${ADMIN}` && /تأكد من الدفع في زينة/.test(s.p.content)));
+    assert.equal(openOrder(w).status, 'pending');
 });
 
 test('edited screenshot: customer gets a plain message (no hints), staff are told at once', async () => {
@@ -446,4 +454,30 @@ test('multiple owners: all owners receive payment DMs and can use staff actions 
     assert.ok(w.sent.some((s) => s.to === `dm:${OWNER}` && s.p.files?.length === 1));
     assert.ok(w.sent.some((s) => s.to === 'dm:co1' && s.p.files?.length === 1));
     assert.ok(w.sent.some((s) => s.to === 'dm:co2' && s.p.files?.length === 1));
+});
+
+test('quantity: 2 pieces double the invoice; a picture confirmed by staff cannot be used again', async () => {
+    const w = world();
+    await storeBot.handleButton(buttonInteraction('buy:nitro', { qty: '2' }), w.ctx);
+    const first = openOrder(w);
+    assert.deepEqual([first.qty, first.amountMinor], [2, 3798]);
+    w.state.ai = receipt({ amount: 37.98, fees: 2.21, total: 40.19, datetime: screenTime(3 * 3600) });
+    const image = png();
+    await sendProof(w, { image });
+    await storeBot.handleButton(buttonInteraction(`pay_confirm:${first.id}`, { userId: STAFF, member: staffMember() }), w.ctx);
+    assert.equal(w.store.getOrder(first.id).status, 'paid');
+    await buy(w);
+    await sendProof(w, { image });
+    assert.equal(openOrder(w).status, 'pending');
+});
+
+test('DUPLICATE_CHECK=false: the same picture is accepted again', async () => {
+    const w = world({ config: { DUPLICATE_CHECK: false } });
+    const image = png();
+    await buy(w);
+    await sendProof(w, { image });
+    await buy(w);
+    await sendProof(w, { image });
+    assert.equal(openOrder(w), null);
+    assert.equal(w.store.getItem('nitro').codes.length, 1);
 });

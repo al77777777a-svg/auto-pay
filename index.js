@@ -41,7 +41,7 @@ function main() {
             GatewayIntentBits.MessageContent, // needed to read the prices written in chat
         ],
     });
-    const store = new Store(path.join(config.DATA_DIR, 'store.json'));
+    const store = new Store(path.join(config.DATA_DIR, 'store.json'), { startNumber: config.ORDER_START_NUMBER });
     // automatic payment check: needs PAYMENT_RECEIVER and at least one AI key
     const hasAiKey = Boolean(config.GEMINI_API_KEYS || config.GROQ_API_KEYS);
     const readProof = (config.PAYMENT_RECEIVER && hasAiKey) ? createReader(config) : null;
@@ -78,6 +78,7 @@ function main() {
         }
 
         await registerCommands(putCommands);
+        await autoBuy.recoverOrderNumber(ctx).catch((err) => console.warn(`⚠️  Could not read the ticket numbers: ${err.message}`));
         autoBuy.restoreTimers(ctx);
         if (config.AUTO_BUY_CHANNEL_ID) {
             await autoBuy.syncStorefront(ctx).catch((err) => console.warn(`⚠️  Storefront sync failed: ${err.message}`));

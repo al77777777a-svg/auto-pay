@@ -149,13 +149,13 @@ Credits: letters are Poppins Bold (SIL Open Font License 1.1). Bot by mste.
 2. He presses one. The bot makes his invoice (with **Pay Now**).
 3. He pays, then sends a **screenshot of the payment page** in the ticket (the page must show the date and time).
 4. The AI (Gemini, or Groq if Gemini is busy) reads the screenshot. The bot checks:
-   receiver = `PAYMENT_RECEIVER` · amount = the invoice price · amount + fees = total · currency · time is after the invoice and not older than `PROOF_MAX_AGE_MIN` · the page is on ziina.com · no signs of editing · the payment (receiver + total + exact second) and the picture were never used before.
+   receiver = `PAYMENT_RECEIVER` · amount = the invoice price · amount + fees = total · currency · time is after the invoice and not older than `PROOF_MAX_AGE_MIN` · the page is on ziina.com · no signs of editing · the payment (receiver + total + exact second) and, only with `DUPLICATE_CHECK=true` (default `false`), the picture was never used before.
 5. Everything matches -> the gift link goes to the customer (private message, or in the ticket if his DMs are closed), the invoice turns green, **you get a private message with the screenshot**, and the customer is mentioned in the admins' room.
 6. Something does not match -> nothing is delivered. The customer is told what to fix; if it looks like cheating, or the AI is down, or it is a screenshot from the Ziina app, the staff get the screenshot and press **✅ تأكيد الدفع** under the invoice if the money really arrived.
 
 **Two kinds of Ziina screenshots**
 - *Web page after paying with Pay Now* (pay.ziina.com): has date and time -> checked and delivered automatically.
-- *App screen "Money sent!"*: has NO date/time, so the same screenshot could be used again and again -> never automatic, goes to staff.
+- *App screen "Money sent!"*: has NO date/time. With `APP_AUTO_CONFIRM=true` (default) it is delivered automatically when receiver and amount match and the phone status bar is visible. Set `false` to send these to staff.
 
 **Be careful:** a screenshot proves nothing by itself. The AI catches careless edits, but a careful forgery can pass. That is why every automatic sale sends you the screenshot, so you can compare it with the Ziina app. `AUTO_MAX_AMOUNT` can send big amounts to staff.
 
@@ -179,6 +179,8 @@ An item gets a buy button only when it has a price AND at least one link in stoc
 | `TICKET_PREFIX` | default `ticket` |
 | `PAYMENT_TZ_OFFSET` | default `4` (UAE). If good payments are rejected for time, change this |
 | `PROOF_MAX_AGE_MIN` | default `30` |
+| `PAYMENT_EXTRA_TZ_OFFSETS` | default `3` (Saudi), `none` = UAE clock only. A time that fits no clock goes to staff, it is not rejected |
+| `ORDER_START_NUMBER` | default `100`: ticket numbers never go below this |
 | `AUTO_MAX_AMOUNT` | default `0` = no limit |
 | `GEMINI_MODELS` / `GROQ_MODELS` | only if a model name stops working |
 

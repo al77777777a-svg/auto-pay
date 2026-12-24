@@ -12,6 +12,7 @@
  */
 const {
     ActionRowBuilder,
+    AttachmentBuilder,
     ButtonBuilder,
     ButtonStyle,
     ChannelType,
@@ -28,7 +29,9 @@ const {
 } = require('discord.js');
 const { dualTimeLine } = require('./dualTime');
 const price = require('./price');
-const { buildPayUrl } = require('./invoice');
+const { buildPayUrl, IMAGE_NAME } = require('./invoice');
+const { renderInvoiceImage } = require('./invoiceImage');
+const { quantityModal, readQuantity } = require('./quantity');
 const { ownerIdsOf, isOwner } = require('./config');
 const stockMenu = require('./stockMenu');
 
@@ -41,6 +44,7 @@ const ORDER_DELETE_PREFIX = 'order_delete:';
 const ORDER_QTY_PREFIX = 'order_qty:';
 const ORDER_QTY_MODAL_PREFIX = 'order_qty_modal:';
 const CONFIRM_PREFIX = 'pay_confirm:';
+const BUY_QTY_MODAL_PREFIX = 'autobuy_new:';
 
 const PANEL_ACCENT = 0x506EBD;
 const COLOR_PENDING = '#506EBD';
@@ -91,9 +95,11 @@ function buildStorefrontPayload(store, config) {
         .setAccentColor(PANEL_ACCENT)
         .addTextDisplayComponents(
             new TextDisplayBuilder().setContent(
-                `## ${EMOJI.CART} Auto Pay\nاختر المنتج و اضغط **شراء** — يوصلك طلبك بالخاص وفي الروم بعد تأكيد الدفع`
+                `# ${EMOJI.CART} Auto Pay\n**تسليم تلقائي على مدار الساعة**\n> ${EMOJI.BAG} اختر المنتج واضغط **شراء**\n> ${EMOJI.BOX} حدد الكمية اللي تبيها\n> ${EMOJI.PAY} ادفع عبر Ziina وارسل صورة الإيصال`
             )
         );
+
+    container.addSeparatorComponents(new SeparatorBuilder());
 
     if (items.length === 0) {
         container.addTextDisplayComponents(
@@ -103,7 +109,7 @@ function buildStorefrontPayload(store, config) {
         items.forEach((item, idx) => {
             const icon = itemEmoji(item.name);
             container.addTextDisplayComponents(
-                new TextDisplayBuilder().setContent(`${icon} **${item.name}**\nالسعر : **${formatMoney(item.priceMinor, item.currency)}**`)
+                new TextDisplayBuilder().setContent(`### ${icon} ${item.name}\nالسعر : **${formatMoney(item.priceMinor, item.currency)}** للحبة\n${item.stock > 0 ? '🟢 متوفر' : '🔴 نفد'}`)
             );
             container.addActionRowComponents(
                 new ActionRowBuilder().addComponents(
@@ -171,26 +177,33 @@ function buildOrderCardEmbed(order, itemName, config, state = 'pending') {
     const qty = order.qty || 1;
     const color = state === 'paid' ? COLOR_PAID : state === 'cancelled' ? COLOR_CANCELLED : COLOR_PENDING;
     const statusLine = state === 'paid'
-        ? `\n${EMOJI.CHECK} **تم تأكيد الطلب والدفع**`
+        ? `${EMOJI.CHECK} **تم تأكيد الطلب والدفع**`
         : state === 'cancelled'
-            ? `\n${EMOJI.CROSS} **الطلب ملغي**`
+            ? `${EMOJI.CROSS} **الطلب ملغي**`
             : '';
     const footerLabel = state === 'paid' ? 'مكتمل' : state === 'cancelled' ? 'ملغي' : 'قيد الانتظار';
 
-    return new EmbedBuilder()
+    const stateText = state === 'paid' ? `${EMOJI.CHECK} مدفوع` : state === 'cancelled' ? `${EMOJI.CROSS} ملغي` : '🟡 بانتظار الدفع';
+
+    const embed = new EmbedBuilder()
         .setColor(color)
         .setTitle(`${EMOJI.BAG} طلب شراء #${order.orderNumber || order.id}`)
         .setDescription([
             `العميل : <@${order.buyerId}>`,
-            `المنتج : ${itemEmoji(itemName || order.itemKey)} **${itemName || order.itemKey}**`,
-            `الكمية : **${qty}**`,
-            `سعر الوحدة : **${formatMoney(unitMinor, order.currency)}**`,
-            `الاجمالي : **${formatMoney(order.amountMinor, order.currency)}**`,
-            `طريقة الدفع : ${EMOJI.PAY} **Ziina (Auto Pay)**`,
-            `🕒 وقت الطلب :\n${dualTimeLine(order.createdAt || Date.now(), { separator: '\n' })}`,
+            `### ${itemEmoji(itemName || order.itemKey)} ${itemName || order.itemKey}`,
             statusLine,
         ].filter(Boolean).join('\n'))
+        .addFields(
+            { name: 'الكمية', value: `**${qty}**`, inline: true },
+            { name: 'سعر الوحدة', value: `**${formatMoney(unitMinor, order.currency)}**`, inline: true },
+            { name: 'الإجمالي', value: `**${formatMoney(order.amountMinor, order.currency)}**`, inline: true },
+            { name: 'الحالة', value: stateText, inline: true },
+            { name: 'طريقة الدفع', value: `${EMOJI.PAY} Ziina`, inline: true },
+            { name: '🕒 وقت الطلب', value: dualTimeLine(order.createdAt || Date.now(), { separator: '\n' }) },
+        )
         .setFooter({ text: `${footerLabel} • ${config.FOOTER_TEXT || 'VOLA PAY'}` });
+    if (config.THUMBNAIL_URL) embed.setThumbnail(config.THUMBNAIL_URL);
+    return embed;
 }
 
 function mentionUsersOf(config) {
@@ -211,11 +224,23 @@ function buildPaymentMessagePayload(order, config, itemStock = 1, { includeStaff
         .setColor(COLOR_PENDING)
         .setTitle(`${EMOJI.PAY} الدفع عبر Ziina`)
         .setDescription([
-            'اضغط **Pay Now** وأكمل الدفع، ثم **أرسل صورة الإيصال هنا بنفس الروم**.',
+            `## المطلوب : ${formatMoney(order.amountMinor, order.currency)}`,
+            '**1️⃣** اضغط **Pay Now** وادفع المبلغ نفسه',
+            '**2️⃣** صوّر شاشة الدفع **كاملة بدون قص**',
+            '**3️⃣** ارسل الصورة **هنا** في نفس الروم',
             '',
-            `**المبلغ المطلوب : ${formatMoney(order.amountMinor, order.currency)}**`,
-            `⏱️ عندك لين <t:${expSec}:R> تحول وترسل الإيصال — لو ما وصل بالوقت بيتقفل الطلب تلقائي.`,
-        ].join('\n'));
+            `⏱️ ينتهي الطلب <t:${expSec}:R> إذا ما وصلت صورة.`,
+        ].join('\n'))
+        .setFooter({ text: config.FOOTER_TEXT || 'VOLA PAY' });
+
+    const files = [];
+    try {
+        const png = renderInvoiceImage({ amountText: price.formatMinor(order.amountMinor), currency: order.currency, design: config.INVOICE_DESIGN });
+        files.push(new AttachmentBuilder(png, { name: IMAGE_NAME }));
+        embed.setImage(`attachment://${IMAGE_NAME}`);
+    } catch (err) {
+        console.error('⚠️  Could not draw the invoice photo:', err.message);
+    }
 
     const row = new ActionRowBuilder().addComponents(
         new ButtonBuilder().setLabel('Pay Now').setEmoji({ id: EMOJI.LINK_ID }).setURL(payUrl).setStyle(ButtonStyle.Link),
@@ -240,6 +265,7 @@ function buildPaymentMessagePayload(order, config, itemStock = 1, { includeStaff
         content: mentionParts.join(' '),
         embeds: [embed],
         components: [row],
+        files,
         allowedMentions: {
             users: [order.buyerId, ...extraUsers],
             roles: roleId ? [roleId] : [],
@@ -402,17 +428,49 @@ function restoreTimers(ctx) {
     }
 }
 
+/** after a restart or a lost data file: never reuse the number of a ticket that is still on the server */
+async function recoverOrderNumber(ctx) {
+    const guild = await ctx.client.guilds?.fetch?.(ctx.config.GUILD_ID);
+    const channels = await guild?.channels?.fetch?.();
+    for (const channel of channels?.values?.() ?? []) {
+        const match = /طلب-شراء-(\d+)$/.exec(channel?.name || '');
+        if (match) ctx.store.continueAfter(Number(match[1]));
+    }
+}
+
 // ================= [ Interaction handlers ] =================
 async function handleBuyButton(interaction, ctx) {
+    const key = interaction.customId.slice(AUTOBUY_PREFIX.length);
+    const item = ctx.store.getItem(key);
+    // more than one in stock: ask how many first (a window must be the first answer to the click)
+    if (item?.priceMinor && item.codes.length > 1 && !ctx.store.pendingAutoOrderForBuyer(interaction.user.id)) {
+        return interaction.showModal(quantityModal(`${BUY_QTY_MODAL_PREFIX}${key}`, item));
+    }
+    return openOrderRoom(interaction, ctx, key, 1);
+}
+
+async function handleBuyQtyModal(interaction, ctx) {
+    const key = interaction.customId.slice(BUY_QTY_MODAL_PREFIX.length);
+    const stock = ctx.store.getItem(key)?.codes.length || 0;
+    const qty = readQuantity(interaction, stock);
+    if (stock > 0 && qty === null) {
+        return interaction.reply({ content: `❌ اكتب رقم صحيح بين 1 و ${stock}، واضغط **شراء** مرة ثانية.`, flags: EPHEMERAL });
+    }
+    return openOrderRoom(interaction, ctx, key, qty || 1);
+}
+
+async function openOrderRoom(interaction, ctx, key, qty) {
     await interaction.deferReply({ flags: EPHEMERAL });
     const { config, store, client } = ctx;
-    const key = interaction.customId.slice(AUTOBUY_PREFIX.length);
     const item = store.getItem(key);
     if (!item || !item.priceMinor) {
         return interaction.editReply({ content: '❌ هذا المنتج غير متوفر حالياً.' });
     }
     if (item.codes.length === 0) {
         return interaction.editReply({ content: `❌ **${item.name}** خلص من المخزون حالياً.` });
+    }
+    if (qty > item.codes.length) {
+        return interaction.editReply({ content: `❌ المتوفر حالياً **${item.codes.length}** بس.` });
     }
 
     const existing = store.pendingAutoOrderForBuyer(interaction.user.id);
@@ -480,9 +538,9 @@ async function handleBuyButton(interaction, ctx) {
         channelId: orderChannel.id,
         buyerId: interaction.user.id,
         itemKey: key,
-        qty: 1,
+        qty,
         unitMinor: item.priceMinor,
-        amountMinor: item.priceMinor,
+        amountMinor: item.priceMinor * qty,
         currency: item.currency,
         createdBy: interaction.user.id,
         source: 'auto',
@@ -603,7 +661,7 @@ async function handleQtyModal(interaction, ctx) {
         }
         if (updated.messageId) {
             const payMsg = await channel.messages.fetch(updated.messageId);
-            await payMsg.edit(buildPaymentMessagePayload(updated, ctx.config, maxQty, { includeStaffMentions: false }));
+            await payMsg.edit({ ...buildPaymentMessagePayload(updated, ctx.config, maxQty, { includeStaffMentions: false }), attachments: [] });
         }
     } catch { /* ignore */ }
 
@@ -624,6 +682,7 @@ async function handleAutoBuyInteraction(interaction, ctx) {
     }
     if (interaction.isModalSubmit?.()) {
         const id = interaction.customId || '';
+        if (id.startsWith(BUY_QTY_MODAL_PREFIX)) return handleBuyQtyModal(interaction, ctx);
         if (id.startsWith(ORDER_QTY_MODAL_PREFIX)) return handleQtyModal(interaction, ctx);
     }
     return undefined;
@@ -644,5 +703,7 @@ module.exports = {
     closeAutoOrderRoom,
     onAutoOrderPaid,
     restoreTimers,
+    recoverOrderNumber,
+    BUY_QTY_MODAL_PREFIX,
     handleAutoBuyInteraction,
 };

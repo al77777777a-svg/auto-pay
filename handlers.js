@@ -119,6 +119,9 @@ async function discountCommand(interaction, ctx) {
 async function handleInteraction(interaction, ctx) {
     if (ctx.store && interaction.isAutocomplete?.()) return storeBot.handleAutocomplete(interaction, ctx);
     if (ctx.store && stockMenu.isStockMenuInteraction(interaction)) return stockMenu.handleStockMenuInteraction(interaction, ctx);
+    if (ctx.store && interaction.isModalSubmit?.() && String(interaction.customId).startsWith(storeBot.BUY_QTY_MODAL_PREFIX)) {
+        return storeBot.handleBuyModal(interaction, ctx);
+    }
     if (ctx.store && interaction.isModalSubmit?.()) return autoBuy.handleAutoBuyInteraction(interaction, ctx);
     if (ctx.store && interaction.isButton?.()) {
         const id = interaction.customId || '';

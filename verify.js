@@ -10,13 +10,16 @@
  * Two kinds of Ziina screens exist:
  *   web_receipt = the page after paying with the Pay Now link (pay.ziina.com): has amount, fees, total, DATE AND TIME
  *   app_sent    = the app's "Money sent!" screen: has NO date and NO time, so it can never be checked for freshness
- *                 (the same screenshot could be reused) -> it is never accepted automatically, only sent to staff.
+ *                 (the same screenshot could be reused) -> accepted automatically only when APP_AUTO_CONFIRM is on.
  */
+
+const { normalize } = require('./price');
 
 const REASONS = {
     not_payment: 'الصورة مو صفحة دفع ناجحة من زينة',
     unreadable: 'ما قدرت أقرا الصورة بوضوح',
     receiver: 'المستلم في الصورة غير حسابنا',
+    receiver_close: 'اسم المستلم قريب من اسمنا بس مو مطابق تماماً',
     currency: 'عملة الدفع ما تطابق الفاتورة',
     amount: 'المبلغ ما يطابق الفاتورة',
     total: 'مجموع المبالغ ما يتوافق مع المبلغ والرسوم',
@@ -62,15 +65,54 @@ function parseScreenTime(text, offsetHours = 4) {
     return Date.UTC(y, mo - 1, d, h, mi, s || 0) - offsetHours * 3600 * 1000;
 }
 
-/** reasons that only mean "a human must look at it" (nothing is wrong with the numbers) */
-const REVIEW_ONLY = new Set(['app_screen', 'unreadable']);
+/**
+ * reasons that only mean "a human must look at it" (nothing is wrong with the money).
+ * Time is one of them: the Ziina page shows the clock of the customer's phone (UAE, Saudi, ...),
+ * so a strange time is never a rejection by itself - staff decide.
+ */
+const REVIEW_ONLY = new Set(['app_screen', 'unreadable', 'receiver_close', 'time_missing', 'time_old', 'time_before', 'time_future']);
 
 const toMinor = (n) => (Number.isFinite(Number(n)) ? Math.round(Number(n) * 100) : null);
 
-/** the key that must never be used twice: who got paid, how much, and the exact second */
+/**
+ * the key that must never be used twice: who got paid, how much, and the exact second.
+ * The app screen has no payment time, so the phone's clock and battery are used instead:
+ * cropping a little or re-saving the same screenshot does not change them.
+ */
 function fingerprintOf(data) {
+    if (data.screen_type === 'app_sent') {
+        const clock = normalize(data.phone_clock ?? '').replace(/[^\d:]/g, '');
+        return `app|${normName(data.receiver)}|${toMinor(data.amount)}|${clock}|${data.phone_battery ?? ''}`;
+    }
     const t = String(data.datetime ?? '').trim();
     return `${normName(data.receiver)}|${toMinor(data.total ?? data.amount)}|${t}`;
+}
+
+/**
+ * the same payment page opened on a phone in another timezone shows another hour,
+ * so "already used" is checked for every possible clock shift (30 minute steps, up to 14 hours)
+ */
+function shiftedFingerprints(data) {
+    const base = parseScreenTime(data.datetime, 0);
+    if (base === null) return [fingerprintOf(data)];
+    const list = [fingerprintOf(data)];
+    for (let half = -28; half <= 28; half++) {
+        const datetime = new Date(base + half * 30 * 60 * 1000).toISOString().slice(0, 19).replace('T', ' ');
+        list.push(fingerprintOf({ ...data, datetime }));
+    }
+    return list;
+}
+
+/** which of the time rules the payment breaks, if the page clock is UTC+offset */
+function timeProblems(datetime, offset, order, config, now) {
+    const paidAt = parseScreenTime(datetime, offset);
+    if (paidAt === null) return { paidAt, problems: ['time_missing'] };
+    const problems = [];
+    const createdAt = Date.parse(order.createdAt);
+    if (now - paidAt > config.PROOF_MAX_AGE_MIN * 60 * 1000) problems.push('time_old');
+    if (Number.isFinite(createdAt) && paidAt < createdAt - 60 * 1000) problems.push('time_before');
+    if (paidAt > now + 2 * 60 * 1000) problems.push('time_future');
+    return { paidAt, problems };
 }
 
 /**
@@ -91,6 +133,7 @@ function verifyProof(data, order, config, { now = Date.now(), isDuplicate = () =
     if (data.domain && !/ziina/i.test(String(data.domain))) reasons.push('not_ziina');
 
     if (!sameReceiver(data.receiver, config.PAYMENT_RECEIVER)) reasons.push('receiver');
+    else if (normName(data.receiver) !== normName(config.PAYMENT_RECEIVER)) reasons.push('receiver_close');
     const readCurr = String(data.currency || '').toUpperCase();
     const orderCurr = String(order.currency || '').toUpperCase();
     const sarRate = Number(config?.SAR_TO_AED) || 1;
@@ -105,31 +148,29 @@ function verifyProof(data, order, config, { now = Date.now(), isDuplicate = () =
 
     let paidAt = null;
     if (isApp) {
-        // no date/time on this screen: cannot be proven fresh -> staff must look at it
-        reasons.push('app_screen');
+        // no date/time on this screen. APP_AUTO_CONFIRM accepts it anyway, as long as the status bar is there
+        // (without it a used picture could be cropped and sent again)
+        if (!config.APP_AUTO_CONFIRM || !/\d/.test(normalize(data.phone_clock ?? ''))) reasons.push('app_screen');
     } else {
         // the three numbers on the screen must agree: amount + fees = total (a forger who edits one number often forgets the others)
         const fees = toMinor(data.fees ?? 0);
         const total = toMinor(data.total);
         if (total === null || fees === null || amount === null || Math.abs(amount + fees - total) > 1) reasons.push('total');
 
-        paidAt = parseScreenTime(data.datetime, config.PAYMENT_TZ_OFFSET);
-        if (paidAt === null) {
-            reasons.push('time_missing');
-        } else {
-            const createdAt = Date.parse(order.createdAt);
-            if (now - paidAt > config.PROOF_MAX_AGE_MIN * 60 * 1000) reasons.push('time_old');
-            if (Number.isFinite(createdAt) && paidAt < createdAt - 60 * 1000) reasons.push('time_before');
-            if (paidAt > now + 2 * 60 * 1000) reasons.push('time_future');
-        }
+        // UAE first, then the other clocks customers use (Saudi = UTC+3): fitting any of them is fine
+        const offsets = [config.PAYMENT_TZ_OFFSET, ...(config.PAYMENT_EXTRA_TZ_OFFSETS ?? [3])];
+        const checks = offsets.map((offset) => timeProblems(data.datetime, offset, order, config, now));
+        const chosen = checks.find((c) => c.problems.length === 0) ?? checks[0];
+        paidAt = chosen.paidAt;
+        reasons.push(...chosen.problems);
     }
 
-    const fingerprint = (isApp || reasons.includes('time_missing')) ? null : fingerprintOf(data);
-    if (fingerprint && isDuplicate(fingerprint)) reasons.push('duplicate');
+    const fingerprint = (reasons.includes('app_screen') || reasons.includes('time_missing')) ? null : fingerprintOf(data);
+    if (config.DUPLICATE_CHECK !== false && fingerprint && shiftedFingerprints(data).some((fp) => isDuplicate(fp))) reasons.push('duplicate');
 
     const unique = [...new Set(reasons)];
-    // manual = every number checks out, but a human has to confirm (app screen / unclear picture)
-    const manual = unique.length > 0 && unique.every((r) => REVIEW_ONLY.has(r)) && unique.includes('app_screen');
+    // manual = the money checks out, but a human has to confirm (app screen / strange time / unclear picture)
+    const manual = unique.length > 0 && unique.every((r) => REVIEW_ONLY.has(r));
     return { ok: unique.length === 0, manual, reasons: unique, fingerprint, paidAt };
 }
 

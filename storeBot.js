@@ -25,15 +25,17 @@ const { verifyProof, parseScreenTime, REASONS } = require('./verify');
 const { ownerIdsOf, isOwner } = require('./config');
 const autoBuy = require('./autoBuy');
 const stockMenu = require('./stockMenu');
+const { quantityModal, readQuantity } = require('./quantity');
 
 const EPHEMERAL = MessageFlags.Ephemeral;
 const CONFIRM_PREFIX = 'pay_confirm:';
 const BUY_PREFIX = 'buy:';
+const BUY_QTY_MODAL_PREFIX = 'buy_qty:';
 const GREEN = '#2ECC71';
 const MAX_ATTEMPTS = 5;                       // screenshots per invoice before staff must look
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 // problems that look like cheating: the customer is not told exactly what was noticed, staff are told at once
-const SUSPICIOUS = new Set(['tamper', 'duplicate', 'not_ziina', 'total', 'time_future', 'time_before']);
+const SUSPICIOUS = new Set(['tamper', 'duplicate', 'not_ziina', 'total']);
 
 const hasStaffRole = (member, roleId) => Boolean(member?.roles?.cache?.has?.(roleId));
 const isStaffOrOwner = (member, userId, config) => hasStaffRole(member, config?.REQUIRED_ROLE_ID) || isOwner(userId ?? member?.id ?? member?.user?.id, config);
@@ -186,12 +188,12 @@ async function handleChannelCreate(channel, ctx, { delayMs = 1500, sleep } = {})
     const rows = buyRows(store);
     const embed = new EmbedBuilder()
         .setColor('#506EBD')
-        .setTitle('🛒 أهلاً فيك في المتجر')
+        .setTitle('🛒 أهلاً فيك في Vola Store')
         .setDescription([
             ownerId ? `هلا والله <@${ownerId}>! نورت 👋` : 'هلا والله! نورتنا 👋',
-            rows.length ? 'اضغط على الغرض اللي تبيه تحت، وبتطلع لك الفاتورة.' : 'قل لنا شو تبي تطلب، وواحد من الستاف بيرسل لك رابط الدفع.',
+            rows.length ? '> **1️⃣** اختر الغرض من الأزرار تحت\n> **2️⃣** حدد الكمية\n> **3️⃣** ادفع وارسل صورة الإيصال هنا' : 'قل لنا شو تبي تطلب، وواحد من الستاف بيرسل لك رابط الدفع.',
             '',
-            '**المتوفر عندنا:**',
+            '### 📦 المتوفر عندنا',
             stockText(store),
         ].join('\n'))
         .setFooter({ text: config.FOOTER_TEXT || '' });
@@ -223,9 +225,8 @@ function attachOrder(invoice, ctx, { channelId, staffId, amountMinor, currency, 
 }
 
 /** the customer pressed "Nitro - 18.99 AED": make the invoice */
-async function handleBuy(interaction, ctx) {
+async function handleBuy(interaction, ctx, { key = interaction.customId.slice(BUY_PREFIX.length), qty = null } = {}) {
     const { config, store } = ctx;
-    const key = interaction.customId.slice(BUY_PREFIX.length);
     const item = store.getItem(key);
     const ticket = store.getTicket(interaction.channelId);
     const isStaff = isStaffOrOwner(interaction.member, interaction.user?.id, config);
@@ -251,13 +252,23 @@ async function handleBuy(interaction, ctx) {
         return interaction.reply({ content: `❌ **${item.name}** خلص من المخزون، جرب بعد شوي.`, flags: EPHEMERAL });
     }
 
+    if (qty === null && item.codes.length > 1) {
+        return interaction.showModal(quantityModal(`${BUY_QTY_MODAL_PREFIX}${key}`, item));
+    }
+    const count = qty ?? 1;
+    if (count > item.codes.length) {
+        return interaction.reply({ content: `❌ المتوفر حالياً **${item.codes.length}** بس.`, flags: EPHEMERAL });
+    }
+
     const buyerId = (isStaff && ownerId) ? ownerId : interaction.user.id;
     store.cancelPending(interaction.channelId); // a new choice replaces the old unpaid invoice
     const order = store.createOrder({
         channelId: interaction.channelId,
         buyerId,
         itemKey: key,
-        amountMinor: item.priceMinor,
+        qty: count,
+        unitMinor: item.priceMinor,
+        amountMinor: item.priceMinor * count,
         currency: item.currency,
         createdBy: interaction.user.id,
         source: 'auto',
@@ -266,11 +277,11 @@ async function handleBuy(interaction, ctx) {
     const invoice = ctx.buildInvoice({ amountMinor: order.amountMinor, currency: order.currency, discountPercent: 0 }, config);
     addConfirmButton(invoice, order.id);
     const steps = autoEnabled(ctx)
-        ? ['1️⃣ اضغط **Pay Now** وادفع.', '2️⃣ بعد الدفع **صوّر الشاشة** (لازم يبين فيها التاريخ والوقت) وارسلها هنا في التكت.', '3️⃣ بنتأكد من الدفع وتوصلك الحاجة أوتوماتيك ✅']
+        ? ['1️⃣ اضغط **Pay Now** وادفع.', '2️⃣ بعد الدفع **صوّر الشاشة** (كاملة بدون قص) وارسلها هنا في التكت.', '3️⃣ بنتأكد من الدفع وتوصلك الحاجة أوتوماتيك ✅']
         : ['1️⃣ اضغط **Pay Now** وادفع.', '2️⃣ ارسل صورة الدفع هنا، والستاف بيأكد ويسلمك ✅'];
     await interaction.reply({
         ...invoice,
-        content: [`<@${buyerId}> طلبك: **${item.name}** — **${money(order)}**`, ...steps].join('\n'),
+        content: [`<@${buyerId}> طلبك: **${item.name}**${count > 1 ? ` (×${count})` : ''} — **${money(order)}**`, ...steps].join('\n'),
         allowedMentions: { users: [buyerId] },
     });
     try {
@@ -278,6 +289,17 @@ async function handleBuy(interaction, ctx) {
         if (sent?.id) store.setOrderMessage(order.id, sent.id);
     } catch { /* the invoice is sent; only the "turn green" step is lost */ }
     return undefined;
+}
+
+/** the customer answered "how many?" in a normal ticket */
+async function handleBuyModal(interaction, ctx) {
+    const key = interaction.customId.slice(BUY_QTY_MODAL_PREFIX.length);
+    const stock = ctx.store.getItem(key)?.codes.length || 0;
+    const qty = readQuantity(interaction, stock);
+    if (stock > 0 && qty === null) {
+        return interaction.reply({ content: `❌ اكتب رقم صحيح بين 1 و ${stock}.`, flags: EPHEMERAL });
+    }
+    return handleBuy(interaction, ctx, { key, qty: qty ?? 1 });
 }
 
 // ================= [ Delivery + notifications ] =================
@@ -379,7 +401,7 @@ async function notify(order, ctx, delivery, { proof = null, read = null } = {}) 
             `🧾 رقم الطلب: \`${order.id}\``,
         ];
         if (read) {
-            lines.push(`🔎 اللي قراه البوت: المستلم **${read.receiver}** · المبلغ **${read.amount}** · المجموع **${read.total}** · الوقت **${read.datetime}**`);
+            lines.push(`🔎 اللي قراه البوت: المستلم **${read.receiver}** · المبلغ **${read.amount}** · المجموع **${read.total}** · الوقت **${read.datetime ?? 'بدون (صورة التطبيق)'}**`);
         }
         if (delivery.left === 0) lines.push(`⚠️ **${delivery.itemName}** خلص من المخزون!`);
         const payload = { content: lines.join('\n') };
@@ -462,6 +484,7 @@ async function handleButton(interaction, ctx) {
         return interaction.reply({ content, flags: EPHEMERAL });
     }
     const { order } = result;
+    for (const used of order.proofs || []) store.recordProof(used); // a confirmed picture can never pay again
 
     // 1) the invoice turns green and the buttons go away (answers Discord at once)
     const embed = EmbedBuilder.from(interaction.message.embeds[0])
@@ -537,7 +560,7 @@ async function processProof(message, attachment, order, ctx, fetchImpl) {
     const proof = { buffer, name: attachment.name || 'payment.png' };
     const hash = sha256(buffer);
 
-    if (store.isProofUsed({ hash })) {
+    if (config.DUPLICATE_CHECK !== false && store.isProofUsed({ hash })) {
         await reply('ما قدرت أتحقق من هذي الصورة.\nيتم مراجعة الصورة من قبل الإدارة.');
         await notifyReview(order, ctx, { reasons: ['duplicate'], proof, title: 'صورة دفع مكررة' });
         return;
@@ -556,6 +579,7 @@ async function processProof(message, attachment, order, ctx, fetchImpl) {
     const verdict = verifyProof(read.data, order, config, {
         isDuplicate: (fingerprint) => store.isProofUsed({ fingerprint }),
     });
+    store.addOrderProof(order.id, { hash, fingerprint: verdict.fingerprint });
     const overLimit = config.AUTO_MAX_AMOUNT > 0 && order.amountMinor / 100 > config.AUTO_MAX_AMOUNT;
 
     if (verdict.ok && !overLimit) {
@@ -583,8 +607,14 @@ async function processProof(message, attachment, order, ctx, fetchImpl) {
     }
 
     if (verdict.manual) {
-        await reply('استلمت صورتك ✅ الستاف بيراجعها ويسلمك قريب 🙏\n(للمرة الجاية: ادفع من زر **Pay Now** وصوّر صفحة الدفع، عشان يتأكد أوتوماتيك).');
-        await notifyReview(order, ctx, { reasons: verdict.reasons, proof, read: read.data, title: 'صورة دفع من التطبيق (بدون وقت) — تحتاج مراجعة' });
+        const fromApp = verdict.reasons.includes('app_screen');
+        await reply(fromApp
+            ? 'استلمت صورتك ✅ الستاف بيراجعها ويسلمك قريب 🙏\n(للمرة الجاية: ادفع من زر **Pay Now** وصوّر صفحة الدفع، عشان يتأكد أوتوماتيك).'
+            : 'استلمت صورتك ✅ نحتاج تأكيد بسيط من الإدارة، وبنسلمك قريب 🙏');
+        await notifyReview(order, ctx, {
+            reasons: verdict.reasons, proof, read: read.data,
+            title: fromApp ? 'صورة دفع من التطبيق (بدون وقت) — تحتاج مراجعة' : 'المبلغ مطابق — تأكد من الدفع في زينة قبل التأكيد',
+        });
         return;
     }
 
@@ -606,7 +636,7 @@ async function processProof(message, attachment, order, ctx, fetchImpl) {
 
 function deliveryMessage(delivery, read = null) {
     const aiLine = read
-        ? `\n🔎 قراه الـ AI: المستلم **${read.receiver}** · المبلغ **${read.amount}** · المجموع **${read.total}** · الوقت **${read.datetime}**`
+        ? `\n🔎 قراه الـ AI: المستلم **${read.receiver}** · المبلغ **${read.amount}** · المجموع **${read.total ?? read.amount}**${read.datetime ? ` · الوقت **${read.datetime}**` : ''}`
         : '';
     switch (delivery.status) {
         case 'delivered_both': return `✅ تم التحقق من دفعك! انرسل لك **${delivery.itemName}** في الخاص 📬 وهنا في التكت ⬆️${aiLine}`;
@@ -738,5 +768,5 @@ async function handleAutocomplete(interaction, ctx) {
 
 module.exports = {
     handleChannelCreate, handleButton, handleProof, handleAutocomplete, stockCommand, checkProofCommand,
-    attachOrder, addConfirmButton, isTicketName, findTicketOwner, resolveTicketOwner, CONFIRM_PREFIX, BUY_PREFIX,
+    handleBuyModal, BUY_QTY_MODAL_PREFIX, attachOrder, addConfirmButton, isTicketName, findTicketOwner, resolveTicketOwner, CONFIRM_PREFIX, BUY_PREFIX,
 };

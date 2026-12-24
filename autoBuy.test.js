@@ -92,6 +92,15 @@ function setupWorld(configOver = {}) {
     };
 
     const dmSent = [];
+    // the "how many?" window: answer it with 1 and go on
+    guild.answer = async (click, qty = '1') => {
+        if (click.modal) {
+            await handleInteraction({
+                ...click, customId: click.modal, fields: { getTextInputValue: () => qty },
+                isButton: () => false, isModalSubmit: () => true,
+            }, ctx);
+        }
+    };
     const client = {
         user: { id: 'bot1' },
         users: { fetch: async (id) => ({ send: async (p) => dmSent.push({ to: id, p }) }) },
@@ -126,6 +135,7 @@ test('Auto-Buy flow: buy button creates private room, updates quantity, and deli
         customId: 'autobuy:nitro',
         user: { id: 'buyer1' },
         guild,
+        showModal: async (m) => { await guild.answer({ ...buyClick, modal: m.toJSON().custom_id }); },
         channel: { id: 'panelch', parentId: 'cat1' },
         isButton: () => true,
         isAutocomplete: () => false,
@@ -267,6 +277,7 @@ test('Auto-Buy cancel button cancels order and updates card', async () => {
         customId: 'autobuy:nitro',
         user: { id: 'buyer2' },
         guild,
+        showModal: async function (mod) { await guild.answer({ ...this, modal: mod.toJSON().custom_id }); },
         channel: { id: 'panelch', parentId: 'cat1' },
         isButton: () => true,
         isAutocomplete: () => false,
@@ -347,6 +358,7 @@ test('AUTO_CONFIRM=false: AI verifies proof and waits for owner confirmation', a
         customId: 'autobuy:nitro',
         user: { id: 'buyer3' },
         guild,
+        showModal: async function (mod) { await guild.answer({ ...this, modal: mod.toJSON().custom_id }); },
         channel: { id: 'panelch', parentId: 'cat1' },
         isButton: () => true,
         isAutocomplete: () => false,
