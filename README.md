@@ -155,7 +155,7 @@ Credits: letters are Poppins Bold (SIL Open Font License 1.1). Bot by mste.
 
 **Two kinds of Ziina screenshots**
 - *Web page after paying with Pay Now* (pay.ziina.com): has date and time -> checked and delivered automatically.
-- *App screen "Money sent!"*: has NO date/time. With `APP_AUTO_CONFIRM=true` (default) it is delivered automatically when receiver and amount match and the phone status bar is visible. Set `false` to send these to staff.
+- *App screen "Money sent!"*: has NO date/time. With `APP_AUTO_CONFIRM=true` (default) it is delivered automatically when receiver and amount match (the phone status bar is needed only when `DUPLICATE_CHECK=true`). Set `false` to send these to staff.
 
 **Be careful:** a screenshot proves nothing by itself. The AI catches careless edits, but a careful forgery can pass. That is why every automatic sale sends you the screenshot, so you can compare it with the Ziina app. `AUTO_MAX_AMOUNT` can send big amounts to staff.
 

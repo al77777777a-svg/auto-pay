@@ -481,3 +481,12 @@ test('DUPLICATE_CHECK=false: the same picture is accepted again', async () => {
     assert.equal(openOrder(w), null);
     assert.equal(w.store.getItem('nitro').codes.length, 1);
 });
+
+test('a cropped "Money sent!" picture (no clock) is delivered at once', async () => {
+    const ai = receipt({ screen_type: 'app_sent', datetime: null, fees: null, total: 18.99, domain: null, phone_clock: null });
+    const w = world({ ai, config: { APP_AUTO_CONFIRM: true, DUPLICATE_CHECK: false } });
+    await buy(w);
+    const { replies } = await sendProof(w);
+    assert.equal(openOrder(w), null);
+    assert.match(replies[0], /تم التحقق/);
+});

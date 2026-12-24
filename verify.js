@@ -149,8 +149,9 @@ function verifyProof(data, order, config, { now = Date.now(), isDuplicate = () =
     let paidAt = null;
     if (isApp) {
         // no date/time on this screen. APP_AUTO_CONFIRM accepts it anyway, as long as the status bar is there
-        // (without it a used picture could be cropped and sent again)
-        if (!config.APP_AUTO_CONFIRM || !/\d/.test(normalize(data.phone_clock ?? ''))) reasons.push('app_screen');
+        // (the status bar is only needed when the duplicate check is on)
+        const needClock = config.DUPLICATE_CHECK !== false && !/\d/.test(normalize(data.phone_clock ?? ''));
+        if (!config.APP_AUTO_CONFIRM || needClock) reasons.push('app_screen');
     } else {
         // the three numbers on the screen must agree: amount + fees = total (a forger who edits one number often forgets the others)
         const fees = toMinor(data.fees ?? 0);
