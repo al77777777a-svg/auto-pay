@@ -490,3 +490,12 @@ test('a cropped "Money sent!" picture (no clock) is delivered at once', async ()
     assert.equal(openOrder(w), null);
     assert.match(replies[0], /تم التحقق/);
 });
+
+test('after payment the invoice has no picture (inside the embed or above it) and no buttons', async () => {
+    const w = world();
+    await buy(w);
+    await sendProof(w);
+    const edit = w.sent.find((s) => s.to === `edit:${TICKET}`).p;
+    assert.deepEqual([edit.attachments, edit.components], [[], []]);
+    assert.equal(json(edit.embeds[0]).image, undefined);
+});

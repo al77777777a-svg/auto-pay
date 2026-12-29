@@ -47,6 +47,7 @@ class Store {
                     nextOrderNumber: Number.isInteger(parsed.nextOrderNumber) && parsed.nextOrderNumber > 0 ? parsed.nextOrderNumber : 1,
                     panel: parsed.panel || null,
                     adminPanel: parsed.adminPanel || null,
+                    lastReport: parsed.lastReport || null,
                 };
             }
         } catch (err) {
@@ -205,6 +206,12 @@ class Store {
         this.save();
         return this.data.orders[id];
     }
+
+    listOrders() { return Object.values(this.data.orders); }
+
+    getLastReport() { return this.data.lastReport || null; }
+
+    setLastReport(day) { this.data.lastReport = day; this.save(); }
 
     getOrder(id) { return this.data.orders[id] || null; }
 

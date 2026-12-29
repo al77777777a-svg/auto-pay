@@ -109,7 +109,7 @@ function buildStorefrontPayload(store, config) {
         items.forEach((item, idx) => {
             const icon = itemEmoji(item.name);
             container.addTextDisplayComponents(
-                new TextDisplayBuilder().setContent(`### ${icon} ${item.name}\nالسعر : **${formatMoney(item.priceMinor, item.currency)}** للحبة\n${item.stock > 0 ? '🟢 متوفر' : '🔴 نفد'}`)
+                new TextDisplayBuilder().setContent(`### ${icon} ${item.name}\nالسعر : **${formatMoney(item.priceMinor, item.currency)}** للحبة`)
             );
             container.addActionRowComponents(
                 new ActionRowBuilder().addComponents(

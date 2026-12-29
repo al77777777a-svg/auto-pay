@@ -18,6 +18,7 @@ const storeBot = require('./storeBot');
 const autoBuy = require('./autoBuy');
 const stockMenu = require('./stockMenu');
 const { createReader } = require('./proofReader');
+const { sendDailyReport } = require('./rewards');
 
 const paint = (code, text) => `\x1b[${code}m${text}\x1b[0m`;
 
@@ -80,6 +81,9 @@ function main() {
         await registerCommands(putCommands);
         await autoBuy.recoverOrderNumber(ctx).catch((err) => console.warn(`⚠️  Could not read the ticket numbers: ${err.message}`));
         autoBuy.restoreTimers(ctx);
+        const report = () => sendDailyReport(ctx).catch((err) => console.warn(`⚠️  Daily report failed: ${err.message}`));
+        report();
+        setInterval(report, 60 * 1000).unref?.();
         if (config.AUTO_BUY_CHANNEL_ID) {
             await autoBuy.syncStorefront(ctx).catch((err) => console.warn(`⚠️  Storefront sync failed: ${err.message}`));
         }

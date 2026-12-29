@@ -26,6 +26,7 @@ const { ownerIdsOf, isOwner } = require('./config');
 const autoBuy = require('./autoBuy');
 const stockMenu = require('./stockMenu');
 const { quantityModal, readQuantity } = require('./quantity');
+const { giveBuyerRole } = require('./rewards');
 
 const EPHEMERAL = MessageFlags.Ephemeral;
 const CONFIRM_PREFIX = 'pay_confirm:';
@@ -389,6 +390,7 @@ async function notify(order, ctx, delivery, { proof = null, read = null } = {}) 
     const { config, client } = ctx;
     const buyer = order.buyerId ? `<@${order.buyerId}>` : 'غير معروف';
     const item = delivery.itemName ? `\n🛍️ الغرض: **${delivery.itemName}**` : '';
+    await giveBuyerRole(order.buyerId, ctx);
 
     const owners = ownerIdsOf(config);
     if (owners.length) {
@@ -454,14 +456,24 @@ async function notifyReview(order, ctx, { reasons, proof, read, title }) {
     }
 }
 
+/** the invoice after payment: green, short, no picture and no buttons */
+function paidView(message, order) {
+    const embed = EmbedBuilder.from(message.embeds[0])
+        .setColor(GREEN)
+        .setTitle('✅ تم الدفع')
+        .setDescription(`المبلغ المدفوع : **${money(order)}**\nشكراً لك 💙`)
+        .setImage(null);
+    // without attachments: [] Discord shows the old price picture above the message
+    return { embeds: [embed], components: [], attachments: [] };
+}
+
 /** the invoice message turns green (best effort: if it was deleted nothing breaks) */
 async function markInvoicePaid(order, ctx) {
     if (!order.messageId) return;
     try {
         const channel = await ctx.client.channels.fetch(order.channelId);
         const msg = await channel.messages.fetch(order.messageId);
-        const embed = EmbedBuilder.from(msg.embeds[0]).setColor(GREEN).setTitle('✅ تم الدفع');
-        await msg.edit({ embeds: [embed], components: [] });
+        await msg.edit(paidView(msg, order));
     } catch { /* ignore */ }
 }
 
@@ -487,10 +499,7 @@ async function handleButton(interaction, ctx) {
     for (const used of order.proofs || []) store.recordProof(used); // a confirmed picture can never pay again
 
     // 1) the invoice turns green and the buttons go away (answers Discord at once)
-    const embed = EmbedBuilder.from(interaction.message.embeds[0])
-        .setColor(GREEN)
-        .setTitle('✅ تم الدفع');
-    await interaction.update({ embeds: [embed], components: [] });
+    await interaction.update(paidView(interaction.message, order));
 
     // 2) give the item, 3) tell the owner and the admins, 4) close auto-buy room if applicable
     const delivery = await deliver(order, ctx, interaction);
