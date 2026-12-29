@@ -181,6 +181,7 @@ An item gets a buy button only when it has a price AND at least one link in stoc
 | `PROOF_MAX_AGE_MIN` | default `30` |
 | `PAYMENT_EXTRA_TZ_OFFSETS` | default `3` (Saudi), `none` = UAE clock only. A time that fits no clock goes to staff, it is not rejected |
 | `ORDER_START_NUMBER` | default `100`: ticket numbers never go below this |
+| `STORE_URL` | optional website link: adds a "المتجر بالموقع" button under the store panel (banner = `store-banner.png`) |
 | `BUYER_ROLE_ID` | role given after a purchase. The bot needs **Manage Roles** and its role must be above this one |
 | `DAILY_REPORT_TIME` | daily sales report to the owners, UAE time (default `23:59`) |
 | `AUTO_MAX_AMOUNT` | default `0` = no limit |

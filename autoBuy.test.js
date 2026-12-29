@@ -119,13 +119,14 @@ test('storefront payload renders Components V2 items and stock badges', () => {
     assert.equal(payload.flags, MessageFlags.IsComponentsV2);
     const json = payload.components[0].toJSON();
     const text = JSON.stringify(json);
-    assert.match(text, /Auto Pay/);
-    assert.doesNotMatch(text, /المتجر التلقائي/);
+    assert.match(text, /المتجر التلقائي/);
+    assert.match(text, /attachment:\/\/store-banner\.png/);
+    assert.equal(payload.files.length, 1);
     assert.doesNotMatch(text, /ريال/);
     assert.match(text, /1556715244267634728/);
     assert.match(text, /Nitro/);
     assert.match(text, /الكمية : 3/);
-    assert.match(text, /نفد المخزون/);
+    assert.match(text, /نفدت الكمية/);
 });
 
 test('Auto-Buy flow: buy button creates private room, updates quantity, and delivers multi-qty on confirm', async () => {

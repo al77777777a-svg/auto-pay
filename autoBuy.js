@@ -18,6 +18,8 @@ const {
     ChannelType,
     ContainerBuilder,
     EmbedBuilder,
+    MediaGalleryBuilder,
+    MediaGalleryItemBuilder,
     MessageFlags,
     ModalBuilder,
     OverwriteType,
@@ -27,6 +29,8 @@ const {
     TextInputBuilder,
     TextInputStyle,
 } = require('discord.js');
+const fs = require('fs');
+const path = require('path');
 const { dualTimeLine } = require('./dualTime');
 const price = require('./price');
 const { buildPayUrl, IMAGE_NAME } = require('./invoice');
@@ -47,6 +51,8 @@ const CONFIRM_PREFIX = 'pay_confirm:';
 const BUY_QTY_MODAL_PREFIX = 'autobuy_new:';
 
 const PANEL_ACCENT = 0x506EBD;
+const BANNER_NAME = 'store-banner.png';
+const BANNER_FILE = path.join(__dirname, BANNER_NAME); // replace this picture to change the store banner
 const COLOR_PENDING = '#506EBD';
 const COLOR_PAID = '#2ECC71';
 const COLOR_CANCELLED = '#F39C12';
@@ -91,13 +97,15 @@ const formatMoney = (minor, currency = 'SAR') => {
 /** Build the live storefront panel message in #auto-buy (Components V2). */
 function buildStorefrontPayload(store, config) {
     const items = store.listItems().filter((i) => i.priceMinor > 0).slice(0, 12);
-    const container = new ContainerBuilder()
-        .setAccentColor(PANEL_ACCENT)
-        .addTextDisplayComponents(
-            new TextDisplayBuilder().setContent(
-                `# ${EMOJI.CART} Auto Pay\n**تسليم تلقائي على مدار الساعة**\n> ${EMOJI.BAG} اختر المنتج واضغط **شراء**\n> ${EMOJI.BOX} حدد الكمية اللي تبيها\n> ${EMOJI.PAY} ادفع عبر Ziina وارسل صورة الإيصال`
-            )
-        );
+    const container = new ContainerBuilder().setAccentColor(PANEL_ACCENT);
+    const files = [];
+    if (fs.existsSync(BANNER_FILE)) {
+        files.push(new AttachmentBuilder(BANNER_FILE, { name: BANNER_NAME }));
+        container.addMediaGalleryComponents(new MediaGalleryBuilder()
+            .addItems(new MediaGalleryItemBuilder().setURL(`attachment://${BANNER_NAME}`)));
+    }
+    container.addTextDisplayComponents(new TextDisplayBuilder().setContent(
+        `## ${EMOJI.CART} المتجر التلقائي\nاختر المنتج و اضغط **شراء** — يوصلك طلبك بالخاص بعد تأكيد الدفع`));
 
     container.addSeparatorComponents(new SeparatorBuilder());
 
@@ -109,13 +117,13 @@ function buildStorefrontPayload(store, config) {
         items.forEach((item, idx) => {
             const icon = itemEmoji(item.name);
             container.addTextDisplayComponents(
-                new TextDisplayBuilder().setContent(`### ${icon} ${item.name}\nالسعر : **${formatMoney(item.priceMinor, item.currency)}** للحبة`)
+                new TextDisplayBuilder().setContent(`### ${icon} ${item.name}\nالسعر : **${formatMoney(item.priceMinor, item.currency)}**`)
             );
             container.addActionRowComponents(
                 new ActionRowBuilder().addComponents(
                     new ButtonBuilder()
                         .setCustomId(`${AUTOBUY_PREFIX}${item.key}`)
-                        .setLabel(item.stock > 0 ? 'شراء' : 'نفد المخزون')
+                        .setLabel(item.stock > 0 ? 'شراء' : 'نفدت الكمية')
                         .setEmoji({ id: EMOJI.CART_ID })
                         .setStyle(item.stock > 0 ? ButtonStyle.Primary : ButtonStyle.Secondary)
                         .setDisabled(item.stock <= 0),
@@ -131,12 +139,19 @@ function buildStorefrontPayload(store, config) {
         });
     }
 
+    container.addSeparatorComponents(new SeparatorBuilder());
     container.addTextDisplayComponents(
         new TextDisplayBuilder().setContent(`-# الاستلام بالخاص وفي الروم بعد تأكيد الدفع • ${config.FOOTER_TEXT || 'VOLA PAY'}`)
     );
 
+    if (/^https:\/\//i.test(config.STORE_URL || '')) {
+        container.addActionRowComponents(new ActionRowBuilder().addComponents(
+            new ButtonBuilder().setLabel('المتجر بالموقع').setEmoji({ id: EMOJI.LINK_ID }).setStyle(ButtonStyle.Link).setURL(config.STORE_URL)));
+    }
+
     return {
         components: [container],
+        files,
         flags: MessageFlags.IsComponentsV2,
     };
 }
@@ -162,7 +177,7 @@ async function syncStorefront(ctx, { channelId, forceNew = false } = {}) {
     if (!forceNew && saved && saved.channelId === targetId && saved.messageId) {
         try {
             const existing = await channel.messages.fetch(saved.messageId);
-            await existing.edit(payload);
+            await existing.edit({ ...payload, attachments: [] }); // replace the banner, don't add a second one
             return existing;
         } catch { /* message was deleted -> post a fresh one */ }
     }
