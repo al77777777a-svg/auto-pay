@@ -123,8 +123,8 @@ function buildStorefrontPayload(store, config) {
                         .setCustomId(`${AUTOBUY_QTY_BADGE}${item.key}`)
                         .setLabel(`الكمية : ${item.stock}`)
                         .setEmoji({ id: EMOJI.BOX_ID })
-                        .setStyle(ButtonStyle.Secondary)
-                        .setDisabled(true),
+                        // not disabled: Discord greys disabled buttons out and the number is hard to see
+                        .setStyle(ButtonStyle.Secondary),
                 )
             );
             if (idx < items.length - 1) container.addSeparatorComponents(new SeparatorBuilder());
@@ -439,6 +439,15 @@ async function recoverOrderNumber(ctx) {
 }
 
 // ================= [ Interaction handlers ] =================
+async function handleStockBadge(interaction, ctx) {
+    const item = ctx.store.getItem(interaction.customId.slice(AUTOBUY_QTY_BADGE.length));
+    const stock = item?.codes.length || 0;
+    return interaction.reply({
+        content: stock > 0 ? `📦 المتوفر من **${item.name}** : **${stock}**\nاضغط **شراء** عشان تطلب.` : '❌ هذا المنتج خلص حالياً.',
+        flags: EPHEMERAL,
+    });
+}
+
 async function handleBuyButton(interaction, ctx) {
     const key = interaction.customId.slice(AUTOBUY_PREFIX.length);
     const item = ctx.store.getItem(key);
@@ -674,6 +683,7 @@ async function handleQtyModal(interaction, ctx) {
 async function handleAutoBuyInteraction(interaction, ctx) {
     if (interaction.isButton?.()) {
         const id = interaction.customId || '';
+        if (id.startsWith(AUTOBUY_QTY_BADGE)) return handleStockBadge(interaction, ctx);
         if (id.startsWith(AUTOBUY_PREFIX)) return handleBuyButton(interaction, ctx);
         if (id.startsWith(ORDER_CANCEL_PREFIX)) return handleCancelButton(interaction, ctx);
         if (id.startsWith(ORDER_CLOSE_PREFIX)) return handleCloseButton(interaction, ctx);

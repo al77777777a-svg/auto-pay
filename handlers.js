@@ -125,7 +125,7 @@ async function handleInteraction(interaction, ctx) {
     if (ctx.store && interaction.isModalSubmit?.()) return autoBuy.handleAutoBuyInteraction(interaction, ctx);
     if (ctx.store && interaction.isButton?.()) {
         const id = interaction.customId || '';
-        if (id.startsWith(autoBuy.AUTOBUY_PREFIX) || id.startsWith(autoBuy.ORDER_CANCEL_PREFIX) || id.startsWith(autoBuy.ORDER_CLOSE_PREFIX) || id.startsWith(autoBuy.ORDER_DELETE_PREFIX) || id.startsWith(autoBuy.ORDER_QTY_PREFIX)) {
+        if (id.startsWith(autoBuy.AUTOBUY_QTY_BADGE) || id.startsWith(autoBuy.AUTOBUY_PREFIX) || id.startsWith(autoBuy.ORDER_CANCEL_PREFIX) || id.startsWith(autoBuy.ORDER_CLOSE_PREFIX) || id.startsWith(autoBuy.ORDER_DELETE_PREFIX) || id.startsWith(autoBuy.ORDER_QTY_PREFIX)) {
             return autoBuy.handleAutoBuyInteraction(interaction, ctx);
         }
         return storeBot.handleButton(interaction, ctx);

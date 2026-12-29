@@ -451,3 +451,15 @@ test('regular ticket images are ignored by handleProof when AUTO_BUY_CHANNEL_ID 
     }, ctx);
     assert.equal(replies.length, 0);
 });
+
+test('the stock number is a clear grey button, and pressing it answers', async () => {
+    const { ctx, store } = setupWorld();
+    const json = JSON.stringify(autoBuy.buildStorefrontPayload(store, ctx.config).components[0].toJSON());
+    assert.match(json, /"style":2[^}]*"custom_id":"autobuy_qty:nitro"|"custom_id":"autobuy_qty:nitro"[^}]*"style":2/);
+    const replies = [];
+    await handleInteraction({
+        customId: 'autobuy_qty:nitro', user: { id: 'u' }, isButton: () => true, isAutocomplete: () => false,
+        isChatInputCommand: () => false, isModalSubmit: () => false, reply: async (p) => replies.push(p),
+    }, ctx);
+    assert.match(replies[0].content, /3/);
+});
